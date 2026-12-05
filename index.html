@@ -9,36 +9,53 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="카드 추천">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f6f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#151514" media="(prefers-color-scheme: dark)">
 <title>카드 추천</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" href="favicon-64.png">
 <style>
   :root {
-    --bg: #f6f6f4; --surface: #ffffff; --line: #e2e1dc; --text: #1c1c1a; --muted: #6b6b66;
+    color-scheme: light dark;
+    --bg: #f6f6f4; --surface: #ffffff; --line: #e2e1dc; --field-line: #b9b8b1; --text: #1c1c1a; --muted: #6b6b66;
     --accent: #1f6f5c; --accent-soft: #e3f1ed; --warn: #9a5b00; --warn-soft: #fbf1df; --danger: #a8322a;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #151514; --surface: #1f1f1d; --line: #33332f; --text: #eeeeea; --muted: #a3a39c;
+      --bg: #151514; --surface: #1f1f1d; --line: #33332f; --field-line: #55554f; --text: #eeeeea; --muted: #a3a39c;
       --accent: #5cc4a9; --accent-soft: #1d332d; --warn: #e6b566; --warn-soft: #33291a; --danger: #ef8a80;
     }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif; }
-  main { max-width: 480px; margin: 0 auto; padding: 16px 16px 88px; }
+  main { max-width: 480px; margin: 0 auto; padding: 16px 16px calc(88px + env(safe-area-inset-bottom)); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  a { color: var(--accent); }
   h1 { font-size: 18px; margin: 4px 0 14px; }
   h2 { font-size: 15px; margin: 0 0 8px; }
   .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
   .muted { color: var(--muted); font-size: 13px; }
   .row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
   input, select, textarea, button { font: inherit; color: inherit; }
-  input, select, textarea { width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  /* iPhone은 16px보다 작은 입력칸을 누르면 화면을 확대한다. */
+  input, select, textarea { width: 100%; padding: 10px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--bg); font-size: 16px; }
+  input[type=checkbox] { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
   textarea { min-height: 110px; resize: vertical; }
-  button { padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); cursor: pointer; }
+  button { min-height: 44px; padding: 10px 14px; border: 1px solid var(--field-line); border-radius: 8px; background: var(--surface); cursor: pointer; }
+  button:disabled { opacity: .6; cursor: default; }
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--surface); font-weight: 600; }
-  button.small { padding: 5px 9px; font-size: 13px; }
+  button.small { padding: 8px 12px; font-size: 14px; }
+  button.link { min-height: 44px; border: 0; background: none; color: var(--accent); padding: 8px 0; text-decoration: underline; }
+  .sticky-save { position: sticky; bottom: calc(60px + env(safe-area-inset-bottom)); padding: 8px 0; background: var(--bg); }
+  details > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+  .pick { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .headline { font-size: 22px; font-weight: 700; margin: 2px 0; }
+  .headline .gain { font-size: 22px; }
+  .best-row { font-weight: 700; }
+  .toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); background: var(--text); color: var(--bg);
+    padding: 10px 16px; border-radius: 20px; font-size: 14px; z-index: 10; }
   button.on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   .stack > * + * { margin-top: 8px; }
   .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -52,7 +69,7 @@
   .tx:first-child { border-top: 0; padding-top: 0; }
   .tx.cancelled { opacity: .55; text-decoration: line-through; }
   .tx-controls { display: flex; gap: 6px; margin-top: 6px; }
-  .tx-controls select, .tx-controls input { flex: 1; min-width: 0; padding: 5px; font-size: 13px; }
+  .tx-controls select, .tx-controls input { flex: 1; min-width: 0; padding: 8px; }
   .tx-controls button { flex: none; white-space: nowrap; }
   pre { white-space: pre-wrap; word-break: break-all; font-size: 12px; margin: 0 0 6px; color: var(--muted); }
   nav { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--surface); border-top: 1px solid var(--line);
@@ -64,42 +81,49 @@
 </head>
 <body>
 <main>
-  <section id="gate" class="card stack" hidden>
-    <h2>접속 키 입력</h2>
-    <p class="muted">설치할 때 받은 앱 토큰을 넣어 주세요. 이 기기에 저장돼요.</p>
-    <input id="tokenInput" type="password" autocomplete="off" aria-label="앱 토큰">
-    <button class="primary" id="tokenSave">확인</button>
-    <button id="gateBack">돌아가기</button>
+  <form id="gate" class="card stack" hidden>
+    <h2>접속 키로 들어가기</h2>
+    <p class="muted">앱을 설치한 사람이 받은 접속 키를 붙여 넣어 주세요. 이 기기에 저장돼요.</p>
+    <label class="muted" for="tokenInput">접속 키</label>
+    <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+    <label class="row muted" style="justify-content:flex-start;align-items:center"><input type="checkbox" id="tokenShow"> 키 보기</label>
+    <button class="primary" type="submit">확인</button>
+    <button type="button" id="gateBack">돌아가기</button>
     <p class="error" id="gateError" role="alert"></p>
-  </section>
+  </form>
 
   <section id="setup" hidden>
-    <h1 id="setupTitle">쓰고 있는 카드를 골라 주세요</h1>
+    <div class="row" style="align-items:center">
+      <h1 id="setupTitle">쓰고 있는 카드를 골라 주세요</h1>
+      <button type="button" class="link" id="ownerEntryTop">접속 키로 들어가기</button>
+    </div>
+    <p id="setupLead">결제 전에 가게와 금액을 넣으면, 고른 카드 중 혜택이 가장 큰 카드를 알려 줘요.</p>
     <p class="muted" id="setupIntro"></p>
     <div id="setupList"></div>
     <p class="error" id="setupError" role="alert"></p>
-    <div class="stack">
+    <div class="sticky-save">
       <button class="primary" id="setupSave" style="width:100%">저장하고 시작</button>
     </div>
 
-    <div class="card stack" id="connectBox" style="margin-top:12px">
-      <h2>이번 달 사용 내역도 반영하기</h2>
-      <p class="muted">내 구글 시트를 저장소로 연결하면 결제 문자와 직접 입력한 지출로 실적과 잔여 한도를 계산해요. 내역은 내 시트에만 저장되고, 계산할 때만 이 앱을 거쳐요.</p>
-      <p class="muted" id="connectGuide"></p>
-      <input id="storeUrl" placeholder="저장소 주소 (…/exec)" autocomplete="off" aria-label="저장소 주소">
-      <input id="storeToken" type="password" placeholder="저장소 키" autocomplete="off" aria-label="저장소 키">
-      <button id="storeConnect">연결</button>
-      <p class="error" id="connectError" role="alert"></p>
-    </div>
+    <details class="card" id="connectBox" style="margin-top:12px">
+      <summary>이번 달 실적·남은 한도도 보고 싶다면 (선택)</summary>
+      <form id="connectForm" class="stack" style="margin-top:8px">
+        <p class="muted">내 구글 시트를 연결하면, 결제 문자와 직접 입력한 지출로 이번 달에 쓴 금액과 남은 혜택 한도를 계산해요. 내역은 내 시트에만 저장되고, 계산할 때만 이 앱을 거쳐요.</p>
+        <ol class="muted" id="connectGuide" style="padding-left:20px;margin:0"></ol>
+        <label class="muted" for="storeUrl">시트 연결 주소 (…/exec로 끝나요)</label>
+        <input id="storeUrl" type="url" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <label class="muted" for="storeToken">시트 연결 키 (시트의 "연결정보" 탭)</label>
+        <input id="storeToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go">
+        <button type="submit" id="storeConnect">연결</button>
+        <p class="muted" id="connectStatus" role="status"></p>
+        <p class="error" id="connectError" role="alert"></p>
+      </form>
+    </details>
 
     <div class="card stack" id="memberBox" style="margin-top:12px" hidden>
       <h2>내 저장소</h2>
       <p class="muted">내 구글 시트에 연결되어 있어요. 아이폰 단축어에는 저장소 주소와 시트 "연결정보" 탭의 단축어 키를 넣어요.</p>
       <button id="storeDisconnect">이 기기에서 연결 해제</button>
-    </div>
-
-    <div class="stack" style="margin-top:12px">
-      <button id="ownerEntry" style="width:100%">접속 키가 있어요</button>
     </div>
   </section>
 
@@ -107,15 +131,18 @@
     <section id="tab-advise">
       <h1>어느 카드로 결제할까요?</h1>
       <form id="adviseForm" class="card stack">
-        <input id="query" placeholder="예: 무신사 8만원" autocomplete="off" aria-label="가맹점과 금액">
-        <button class="primary" type="submit">추천 받기</button>
+        <label class="muted" for="query">가게 이름과 금액</label>
+        <input id="query" placeholder="예: 무신사 8만원" autocomplete="off" enterkeyhint="search">
+        <button class="primary" type="submit" id="adviseSubmit">추천 받기</button>
       </form>
-      <div id="adviseResult"></div>
+      <div id="loadNotice"></div>
+      <div id="adviseResult" aria-live="polite"></div>
+      <button type="button" class="link" id="ownerEntryAdvise" hidden>접속 키로 들어가기</button>
     </section>
 
     <section id="tab-status" hidden>
       <div class="row">
-        <h1 id="statusTitle">현황</h1>
+        <h1 id="statusTitle" title="이번 달로 이동" style="cursor:pointer">현황</h1>
         <div class="chips">
           <button class="small" id="prevMonth" aria-label="이전 달">‹</button>
           <button class="small" id="nextMonth" aria-label="다음 달">›</button>
@@ -132,7 +159,7 @@
         <input id="manualMerchant" placeholder="가맹점 (예: 스타벅스)" autocomplete="off" aria-label="가맹점">
         <input id="manualAmount" inputmode="numeric" placeholder="금액 (원)" autocomplete="off" aria-label="금액">
         <input id="manualDate" type="date" aria-label="결제일">
-        <label class="row muted" style="justify-content:flex-start"><input id="manualPay" type="checkbox" style="width:auto"> 간편결제로 결제했어요</label>
+        <label class="row muted" style="justify-content:flex-start;align-items:center"><input id="manualPay" type="checkbox"> 삼성페이·카카오페이 같은 간편결제로 냈어요</label>
         <button class="primary" type="submit">추가</button>
         <p class="muted" id="manualResult" role="status"></p>
       </form>
@@ -147,7 +174,7 @@
   </div>
 </main>
 
-<nav id="tabs" hidden>
+<nav id="tabs" aria-label="메뉴" hidden>
   <button data-tab="advise" class="active">추천</button>
   <button data-tab="status" data-mode="owner member">현황</button>
   <button data-tab="tx" data-mode="owner member">거래</button>
@@ -204,9 +231,35 @@
       throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.');
     }
     if (res && res.ok) return res.data;
-    if (res && res.error === 'ingest_token_only') showGate('단축어용 토큰(INGEST_TOKEN)이에요. APP_TOKEN을 넣어 주세요.');
+    if (res && res.error === 'ingest_token_only') showGate('아이폰 단축어용 키를 넣으셨어요. 앱 접속 키를 붙여 넣어 주세요.');
     if (res && res.error === 'unauthorized') showGate('접속 키가 맞지 않아요. 입력한 키는 ' + token.length + '자이고, 올바른 키는 64자예요.');
     throw new Error((res && (res.message || res.error)) || '요청에 실패했어요.');
+  }
+
+  function toast(message) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.setAttribute('role', 'status');
+    el.textContent = message;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 2000);
+  }
+
+  // 버튼을 누른 동안 다시 누르지 못하게 하고, 결과를 알려 준다.
+  async function act(button, work, doneMessage) {
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '저장 중…';
+    try {
+      await work();
+      if (doneMessage) toast(doneMessage);
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
+    }
   }
 
   const esc = (s) => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, (c) => (
@@ -244,32 +297,29 @@
   async function showSetup() {
     $('setupTitle').textContent = profile ? '내 카드' : '쓰고 있는 카드를 골라 주세요';
     $('setupSave').textContent = profile ? '저장' : '저장하고 시작';
+    $('setupLead').hidden = Boolean(profile);
     $('setupIntro').textContent = mode === 'member'
       ? '고른 카드는 내 구글 시트에 저장돼요.'
-      : '고른 카드와 전월 실적은 이 기기에 저장되고, 추천을 계산할 때만 서버로 보내요.';
+      : '고른 카드와 지난달 쓴 금액은 이 기기에 저장되고, 추천을 계산할 때만 서버로 보내요.';
     $('setupError').textContent = '';
     $('connectError').textContent = '';
+    $('connectStatus').textContent = '';
     $('connectBox').hidden = mode === 'member';
     $('memberBox').hidden = mode !== 'member';
-    $('ownerEntry').hidden = mode === 'member';
+    $('ownerEntryTop').hidden = mode === 'member';
+    syncMarkerFields();
     showOnly('setup');
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'cards'));
     $('setupList').innerHTML = '<p class="muted">카드 목록을 불러오는 중…</p>';
     try {
       if (!catalog) catalog = await call('catalog');
       categories = catalog.categories;
-      $('connectGuide').textContent = catalog.storeTemplateUrl
-        ? '설치: 저장소 시트를 복사한 뒤, 시트의 확장 프로그램 → Apps Script에서 setup을 실행하고, 배포 → 새 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자)을 만들어요. 주소는 배포 화면에, 키는 시트의 "연결정보" 탭에 있어요.'
-        : '저장소 시트 안내는 운영자에게 받아 주세요.';
-      if (catalog.storeTemplateUrl && !$('templateLink')) {
-        const link = document.createElement('a');
-        link.id = 'templateLink';
-        link.href = catalog.storeTemplateUrl;
-        link.target = '_blank';
-        link.rel = 'noopener';
-        link.textContent = '저장소 시트 복사하기';
-        $('connectGuide').after(link);
-      }
+      $('connectGuide').innerHTML = catalog.storeTemplateUrl
+        ? '<li><a href="' + esc(catalog.storeTemplateUrl) + '" target="_blank" rel="noopener noreferrer">시트 복사하기</a>를 눌러 내 구글 드라이브에 복사해요.</li>' +
+          '<li>복사한 시트의 확장 프로그램 → Apps Script에서 setup을 실행해요.</li>' +
+          '<li>배포 → 새 배포 → 웹 앱(실행: 나, 액세스: 모든 사용자)을 만들고 주소를 복사해요.</li>' +
+          '<li>시트의 "연결정보" 탭에서 연결 키를 복사해 아래에 넣어요.</li>'
+        : '<li>시트 연결 방법은 앱을 알려 준 사람에게 받아 주세요.</li>';
       renderSetupList();
     } catch (err) {
       showError('setupList')(err);
@@ -285,21 +335,31 @@
         .concat(card.choices.map((c) => '<option value="' + c.value + '"' + (prev === String(c.value) ? ' selected' : '') + '>' + esc(c.label) + '</option>'))
         .join('');
       return '<div class="card">' +
-        '<label class="row" style="align-items:flex-start;justify-content:flex-start">' +
-        '<input type="checkbox" data-card="' + esc(card.id) + '"' + (mine ? ' checked' : '') + ' style="width:auto;margin-top:4px">' +
+        '<label class="pick">' +
+        '<input type="checkbox" data-card="' + esc(card.id) + '"' + (mine ? ' checked' : '') + ' style="margin-top:2px">' +
         '<span><strong>' + esc(card.name) + '</strong><br><span class="muted">' + esc(card.issuer) + ' · ' + esc(card.summary) + '</span></span></label>' +
         '<div class="stack" id="detail-' + esc(card.id) + '" style="margin-top:10px"' + (mine ? '' : ' hidden') + '>' +
-        '<label class="muted" for="prev-' + esc(card.id) + '">지난달 이 카드 이용금액</label>' +
+        '<label class="muted" for="prev-' + esc(card.id) + '">지난달 이 카드로 쓴 금액 (혜택 단계를 정해요)</label>' +
         '<select id="prev-' + esc(card.id) + '">' + options + '</select>' +
-        '<label class="muted" for="marker-' + esc(card.id) + '">결제 문자에 찍히는 카드 표시 (문자 자동 읽기용)</label>' +
-        '<input id="marker-' + esc(card.id) + '" autocomplete="off" value="' + esc(mine && mine.marker ? mine.marker : '') + '" placeholder="' + esc(card.smsHint || '결제 문자의 카드 이름 부분을 복사해 넣어요') + '">' +
-        (card.hasInstantBonus ? '<label class="row muted" style="justify-content:flex-start"><input type="checkbox" id="instantPay" style="width:auto"' + (profile && profile.instantPay ? ' checked' : '') + '> 즉시결제를 이용해요 (0.3% 추가 적립)</label>' : '') +
+        '<div class="stack marker-field">' +
+        '<label class="muted" for="marker-' + esc(card.id) + '">결제 문자에 찍히는 카드 이름 (문자 자동 읽기용)</label>' +
+        '<input id="marker-' + esc(card.id) + '" autocomplete="off" autocapitalize="off" value="' + esc(mine && mine.marker ? mine.marker : '') + '" placeholder="' + esc(card.smsHint || '결제 문자의 카드 이름 부분을 복사해 넣어요') + '">' +
+        '</div>' +
+        (card.hasInstantBonus ? '<label class="row muted" style="justify-content:flex-start;align-items:center"><input type="checkbox" id="instantPay"' + (profile && profile.instantPay ? ' checked' : '') + '> 즉시결제를 이용해요 (0.3% 추가 적립)</label>' : '') +
         '</div></div>';
     }).join('') + '<p class="muted">혜택은 카드고릴라 정보 기준(' + esc(catalog.version) + ')이에요. 실제 적용은 카드사 약관을 따라요.</p>';
     $('setupList').querySelectorAll('[data-card]').forEach((box) => box.addEventListener('change', () => {
       $('detail-' + box.dataset.card).hidden = !box.checked;
     }));
+    syncMarkerFields();
   }
+
+  // 문자 자동 읽기는 시트를 연결한 사람만 쓰므로, 그때만 카드 이름 입력칸을 보여 준다.
+  function syncMarkerFields() {
+    const show = mode === 'member' || $('connectBox').open;
+    document.querySelectorAll('.marker-field').forEach((el) => { el.hidden = !show; });
+  }
+  $('connectBox').addEventListener('toggle', syncMarkerFields);
 
   function chosenCards() {
     const cards = [...$('setupList').querySelectorAll('[data-card]:checked')].map((box) => {
@@ -319,11 +379,17 @@
       return;
     }
     if (mode === 'member') {
+      const button = $('setupSave');
+      button.disabled = true;
+      button.textContent = '저장 중…';
       try {
         profile = await call('saveMyCards', chosen);
         enterRecord('member');
       } catch (err) {
         $('setupError').textContent = err.message;
+      } finally {
+        button.disabled = false;
+        button.textContent = '저장';
       }
       return;
     }
@@ -332,9 +398,14 @@
     enterPublic();
   });
 
-  $('storeConnect').addEventListener('click', async () => {
+  $('connectForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const button = $('storeConnect');
+    if (button.disabled) return;
     const candidate = { url: $('storeUrl').value.trim(), token: normalizeToken($('storeToken').value) };
-    $('connectError').textContent = '연결 중…';
+    $('connectError').textContent = '';
+    $('connectStatus').textContent = '연결 중…';
+    button.disabled = true;
     store = candidate;
     try {
       const chosen = catalog ? chosenCards() : { cards: [] };
@@ -350,6 +421,9 @@
     } catch (err) {
       store = null;
       $('connectError').textContent = err.message;
+    } finally {
+      button.disabled = false;
+      $('connectStatus').textContent = '';
     }
   });
 
@@ -361,26 +435,39 @@
     showSetup();
   });
 
-  $('ownerEntry').addEventListener('click', () => showGate());
+  $('ownerEntryTop').addEventListener('click', () => showGate());
+  $('ownerEntryAdvise').addEventListener('click', () => showGate());
   $('gateBack').addEventListener('click', () => { profile ? enterPublic() : showSetup(); });
+  $('tokenShow').addEventListener('change', () => { $('tokenInput').type = $('tokenShow').checked ? 'text' : 'password'; });
 
   function enterPublic() {
     applyMode('public');
     showOnly('app');
     selectTab('advise');
+    $('ownerEntryAdvise').hidden = false;
+    $('loadNotice').innerHTML = '';
   }
+
+  const thisMonth = () => {
+    const now = new Date();
+    return now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  };
 
   async function enterRecord(kind) {
     applyMode(kind);
     showOnly('app');
     selectTab('advise');
-    const now = new Date();
-    month = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+    $('ownerEntryAdvise').hidden = true;
+    month = thisMonth();
+    $('statusBody').innerHTML = '<p class="muted">불러오는 중…</p>';
+    $('txList').innerHTML = '<p class="muted">불러오는 중…</p>';
+    $('loadNotice').innerHTML = '';
     try {
       await renderStatus();
       await renderTx();
     } catch (err) {
       $('statusBody').innerHTML = '<p class="error">' + esc(err.message) + '</p>';
+      $('loadNotice').innerHTML = '<p class="notice">내역을 불러오지 못했어요. ' + esc(err.message) + '</p>';
     }
   }
 
@@ -389,9 +476,13 @@
     return value.replace(/^\s*(APP_TOKEN|INGEST_TOKEN)\s*[=:]\s*/i, '').replace(/[\s"'`]/g, '');
   }
 
-  $('tokenSave').addEventListener('click', () => {
+  $('gate').addEventListener('submit', (e) => {
+    e.preventDefault();
     token = normalizeToken($('tokenInput').value);
-    if (!token) return;
+    if (!token) {
+      $('gateError').textContent = '접속 키를 붙여 넣어 주세요.';
+      return;
+    }
     saveToken(token);
     enterRecord('owner');
   });
@@ -405,6 +496,9 @@
     }
     showOnly('app');
     selectTab(name);
+    document.querySelectorAll('#tabs button').forEach((b) => {
+      if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
     if (name === 'status') renderStatus().catch(showError('statusBody'));
     if (name === 'tx') renderTx().catch(showError('txList'));
   });
@@ -417,7 +511,7 @@
     if (option.reason === 'cap_exhausted') return '이번 달 한도를 다 썼어요';
     if (option.reason === 'capped') return '남은 한도까지만 받아요';
     if (option.reason === 'count_exhausted') return '이번 달 적용 횟수를 다 썼어요';
-    if (option.reason === 'no_tier') return '전월 실적 기준에 못 미쳐요';
+    if (option.reason === 'no_tier') return '지난달 쓴 금액(전월 실적)이 혜택 기준에 못 미쳐요';
     return '';
   }
 
@@ -427,11 +521,12 @@
     const best = r.best;
     let html = '<div class="card">';
     html += '<p class="muted">' + esc(r.merchant) + ' ' + won(r.amount) + '원 · ' + esc(r.categoryLabel) + '</p>';
-    html += '<p class="answer">' + esc(best.cardName) + esc(payText(best)) + '</p>';
     if (r.noBenefit) {
-      html += '<p>고른 카드로 받을 혜택이 없어요. 다음 달 구간을 위해 실적이 더 필요한 카드예요.</p>';
+      html += '<p class="headline">어느 카드도 혜택이 없어요</p>';
+      html += '<p>쓴다면 <strong>' + esc(best.cardName) + '</strong>를 권해요. 다음 달 혜택 단계를 올리려면 이 카드 사용액이 더 필요해요.</p>';
     } else {
-      html += '<p><span class="gain">' + won(best.benefit) + best.unit + '</span> ' + esc(best.label) + '</p>';
+      html += '<p class="headline">' + esc(best.cardName) + ' · <span class="gain">' + won(best.benefit) + best.unit + '</span></p>';
+      html += '<p>' + esc(best.label) + (best.requiresPay ? ' · ' + esc(payText(best).replace(/^ \+ /, '')) + '로 결제' : '') + '</p>';
       if (reasonText(best)) html += '<p class="muted">' + esc(reasonText(best)) + '</p>';
       if (best.note) html += '<p class="muted">' + esc(best.note) + '</p>';
     }
@@ -449,10 +544,16 @@
       });
       html += '</div>';
     }
-    r.caveats.forEach((c) => { html += '<p class="notice">' + esc(c) + '</p>'; });
+    if (r.caveats.length === 1) html += '<p class="notice">' + esc(r.caveats[0]) + '</p>';
+    if (r.caveats.length > 1) {
+      html += '<details class="notice"><summary>참고 사항 ' + r.caveats.length + '개</summary>' +
+        r.caveats.map((c) => '<p style="margin:6px 0 0">' + esc(c) + '</p>').join('') + '</details>';
+    }
     html += '</div><div class="card"><h2>전체 비교</h2>';
-    r.options.forEach((o) => {
-      html += '<div class="row"><span>' + esc(o.cardName) + esc(payText(o)) + '</span><span style="white-space:nowrap">' + won(o.benefit) + o.unit + '</span></div>';
+    const sorted = r.options.slice().sort((a, b) => b.benefit - a.benefit);
+    sorted.forEach((o) => {
+      const isBest = !r.noBenefit && o.cardId === best.cardId && o.requiresPay === best.requiresPay;
+      html += '<div class="row' + (isBest ? ' best-row' : '') + '"><span>' + (isBest ? '추천 · ' : '') + esc(o.cardName) + esc(payText(o)) + '</span><span style="white-space:nowrap">' + won(o.benefit) + o.unit + '</span></div>';
       if (reasonText(o)) html += '<p class="muted">' + esc(reasonText(o)) + '</p>';
     });
     html += '</div>';
@@ -462,6 +563,13 @@
   }
 
   async function advise(query, category) {
+    if (!/\d/.test(query)) {
+      $('adviseResult').innerHTML = '<p class="error">금액도 함께 적어 주세요. 예: 무신사 8만원</p>';
+      return;
+    }
+    const button = $('adviseSubmit');
+    if (button.disabled) return;
+    button.disabled = true;
     $('adviseResult').innerHTML = '<p class="muted">계산 중…</p>';
     try {
       const result = mode === 'public'
@@ -474,6 +582,8 @@
       renderRecommendation(result, query);
     } catch (err) {
       showError('adviseResult')(err);
+    } finally {
+      button.disabled = false;
     }
   }
 
@@ -487,21 +597,22 @@
   async function renderStatus() {
     const s = await call('state', { month });
     $('statusTitle').textContent = monthLabel(s.month);
+    $('nextMonth').disabled = s.month >= thisMonth();
     let html = '';
     if (s.setupNotice) html += '<p class="notice">' + esc(s.setupNotice) + '</p>';
     s.cards.forEach((c) => {
       html += '<div class="card"><div class="row"><h2>' + esc(c.name) + '</h2><span class="gain">' + won(c.benefitTotal) + c.unit + '</span></div>';
       if (c.tierStatus === 'unknown') {
-        html += '<p class="notice">' + monthLabel(s.prevMonth) + ' 실적 기록이 없어 가장 낮은 구간으로 계산 중이에요.</p>';
-        html += '<div class="row" style="margin-top:8px"><input inputmode="numeric" id="base-' + c.id + '" placeholder="전월 실적(원)" aria-label="전월 실적">' +
+        html += '<p class="notice">' + monthLabel(s.prevMonth) + '에 쓴 금액 기록이 없어 가장 낮은 혜택 단계로 계산 중이에요.</p>';
+        html += '<div class="tx-controls" style="margin-top:8px"><input inputmode="numeric" id="base-' + c.id + '" placeholder="지난달 쓴 금액(원)" aria-label="지난달 쓴 금액">' +
                 '<button class="small" data-baseline="' + c.id + '">저장</button></div>';
       } else if (c.tierStatus === 'below') {
-        html += '<p class="muted">전월 실적 ' + won(c.prevPerformance) + '원 · 이번 달 구간 혜택 기준에 못 미쳐요</p>';
+        html += '<p class="muted">지난달 쓴 금액 ' + won(c.prevPerformance) + '원 · 이번 달 혜택 기준에 못 미쳐요</p>';
       } else {
-        html += '<p class="muted">전월 실적 ' + won(c.prevPerformance) + '원 · ' + esc(c.tierLabel) + ' 구간</p>';
+        html += '<p class="muted">지난달 쓴 금액 ' + won(c.prevPerformance) + '원 · 혜택 단계 ' + esc(c.tierLabel) + '</p>';
       }
-      html += '<p class="row"><span>이번 달 실적 ' + won(c.performance) + '원</span>' +
-        (c.nextTierMin ? '<span class="muted">다음 구간까지 ' + won(c.nextTierGap) + '원</span>' : '') + '</p>';
+      html += '<p class="row"><span>이번 달 쓴 금액 ' + won(c.performance) + '원</span>' +
+        (c.nextTierMin ? '<span class="muted">다음 단계까지 ' + won(c.nextTierGap) + '원</span>' : '') + '</p>';
       c.groups.forEach((g) => {
         const pct = g.cap ? Math.min(100, (g.used / g.cap) * 100) : 0;
         html += '<div class="row"><span>' + esc(g.label) + '</span><span class="muted">잔여 ' + won(g.remaining) + ' / ' + won(g.cap) + '</span></div>' +
@@ -528,28 +639,46 @@
     s.warnings.forEach((w) => { html += '<p class="notice">' + esc(w) + '</p>'; });
     $('statusBody').innerHTML = html;
 
-    $('statusBody').querySelectorAll('[data-baseline]').forEach((b) => b.addEventListener('click', async () => {
+    $('statusBody').querySelectorAll('[data-baseline]').forEach((b) => b.addEventListener('click', () => {
       const id = b.dataset.baseline;
-      await call('setBaseline', { month: s.prevMonth, cardId: id, amount: $('base-' + id).value.replace(/\D/g, '') });
-      renderStatus().catch(showError('statusBody'));
+      const amount = $('base-' + id).value.replace(/\D/g, '');
+      if (!amount) {
+        toast('지난달 쓴 금액을 넣어 주세요.');
+        return;
+      }
+      act(b, async () => {
+        await call('setBaseline', { month: s.prevMonth, cardId: id, amount });
+        await renderStatus();
+      }, '저장했어요');
     }));
-    $('statusBody').querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', async () => {
+    $('statusBody').querySelectorAll('[data-dismiss]').forEach((b) => b.addEventListener('click', () => act(b, async () => {
       await call('dismissInbox', { id: b.dataset.dismiss });
-      renderStatus().catch(showError('statusBody'));
-    }));
-    $('statusBody').querySelectorAll('[data-resolve]').forEach((b) => b.addEventListener('click', async () => {
+      await renderStatus();
+    }, '목록에서 뺐어요')));
+    $('statusBody').querySelectorAll('[data-resolve]').forEach((b) => b.addEventListener('click', () => {
       const failed = r.failed.find((f) => f.id === b.dataset.resolve);
       const amount = $('fail-' + failed.id).value.replace(/\D/g, '');
+      if (!amount) {
+        toast('금액을 넣어 주세요.');
+        return;
+      }
       const when = (failed.receivedAt || '').slice(0, 16);
-      await call('addManualTx', {
-        inboxId: failed.id, amount, occurredAt: when, cardId: failed.cardId || (/^MG/.test(failed.raw) ? 'mg' : 'shinhan'),
-      });
-      renderStatus().catch(showError('statusBody'));
+      act(b, async () => {
+        await call('addManualTx', {
+          inboxId: failed.id, amount, occurredAt: when, cardId: failed.cardId || (/^MG/.test(failed.raw) ? 'mg' : 'shinhan'),
+        });
+        await renderStatus();
+      }, '저장했어요');
     }));
   }
 
   $('prevMonth').addEventListener('click', () => { month = shiftMonth(month, -1); renderStatus().catch(showError('statusBody')); });
-  $('nextMonth').addEventListener('click', () => { month = shiftMonth(month, 1); renderStatus().catch(showError('statusBody')); });
+  $('nextMonth').addEventListener('click', () => {
+    if (month >= thisMonth()) return;
+    month = shiftMonth(month, 1);
+    renderStatus().catch(showError('statusBody'));
+  });
+  $('statusTitle').addEventListener('click', () => { month = thisMonth(); renderStatus().catch(showError('statusBody')); });
 
   // 거래
   async function renderTx() {
@@ -581,14 +710,21 @@
 
     $('txList').querySelectorAll('select[data-i]').forEach((el) => el.addEventListener('change', async () => {
       const t = data.transactions[Number(el.dataset.i)];
-      await call('overrideTx', { id: t.id, category: el.value, merchant: t.merchant });
-      renderTx().catch(showError('txList'));
+      el.disabled = true;
+      try {
+        await call('overrideTx', { id: t.id, category: el.value, merchant: t.merchant });
+        toast('업종을 바꿨어요. 같은 가게의 다음 결제에도 적용돼요.');
+        await renderTx();
+      } catch (err) {
+        toast(err.message);
+        el.disabled = false;
+      }
     }));
-    $('txList').querySelectorAll('[data-pay]').forEach((el) => el.addEventListener('click', async () => {
+    $('txList').querySelectorAll('[data-pay]').forEach((el) => el.addEventListener('click', () => act(el, async () => {
       const t = data.transactions[Number(el.dataset.pay)];
       await call('overrideTx', { id: t.id, pay: t.isPay ? 'N' : 'Y' });
-      renderTx().catch(showError('txList'));
-    }));
+      await renderTx();
+    }, '바꿨어요')));
   }
 
   $('manualForm').addEventListener('submit', async (e) => {
