@@ -76,6 +76,15 @@
     padding-bottom: env(safe-area-inset-bottom); }
   nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 14px 0; color: var(--muted); }
   nav button.active { color: var(--accent); font-weight: 600; }
+  .spin { display: inline-block; width: 1em; height: 1em; margin-right: 6px; vertical-align: -2px; border: 2px solid currentColor;
+    border-right-color: transparent; border-radius: 50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+  #busy { position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 20;
+    background: var(--text); color: var(--bg); padding: 6px 14px; border-radius: 20px; font-size: 13px; box-shadow: 0 2px 8px rgba(0,0,0,.2); }
+  .tx-pay { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid var(--field-line); border-radius: 8px; font-size: 14px; cursor: pointer; }
+  .tx-pay input { width: 20px; height: 20px; }
+  .tx-head { margin-bottom: 10px; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -153,8 +162,10 @@
 
     <section id="tab-tx" hidden>
       <h1 id="txTitle">거래</h1>
-      <form id="manualForm" class="card stack">
-        <h2>지출 직접 입력</h2>
+      <div class="card" id="txList"></div>
+      <details class="card">
+      <summary>+ 지출 직접 입력</summary>
+      <form id="manualForm" class="stack">
         <select id="manualCard" aria-label="카드"></select>
         <input id="manualMerchant" placeholder="가맹점 (예: 스타벅스)" autocomplete="off" aria-label="가맹점">
         <input id="manualAmount" inputmode="numeric" placeholder="금액 (원)" autocomplete="off" aria-label="금액">
@@ -163,16 +174,20 @@
         <button class="primary" type="submit">추가</button>
         <p class="muted" id="manualResult" role="status"></p>
       </form>
-      <form id="pasteForm" class="card stack">
-        <h2>문자 붙여넣기</h2>
+      </details>
+      <details class="card">
+      <summary>+ 결제 문자 붙여넣기</summary>
+      <form id="pasteForm" class="stack">
         <textarea id="pasteText" placeholder="결제 문자를 여러 건 한 번에 붙여넣어도 돼요. 이미 저장된 건은 건너뛰어요." aria-label="결제 문자"></textarea>
         <button class="primary" type="submit">저장</button>
         <p class="muted" id="pasteResult" role="status"></p>
       </form>
-      <div class="card" id="txList"></div>
+      </details>
     </section>
   </div>
 </main>
+
+<div id="busy" role="status" hidden><span class="spin"></span>처리 중…</div>
 
 <nav id="tabs" aria-label="메뉴" hidden>
   <button data-tab="advise" class="active">추천</button>
@@ -218,8 +233,18 @@
   function saveProfile(v) { try { localStorage.setItem(PROFILE_KEY, JSON.stringify(v)); } catch (e) { /* 이번 접속에서만 쓴다 */ } }
 
   // 키는 헤더를 읽지 못하는 Apps Script에 맞춰 본문으로 보낸다. text/plain이면 사전 요청 없이 호출된다.
+  // 요청이 하나라도 진행 중이면 화면 위쪽에 회전 표시를 띄운다.
+  let pending = 0;
+  function setBusy(delta) {
+    pending = Math.max(0, pending + delta);
+    $('busy').hidden = pending === 0;
+  }
+  const loading = (text) => '<p class="muted"><span class="spin"></span>' + text + '</p>';
+  const spinText = (text) => '<span class="spin"></span>' + text;
+
   async function call(action, payload) {
     let res = null;
+    setBusy(1);
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
@@ -229,6 +254,8 @@
       res = await response.json();
     } catch (err) {
       throw new Error('서버에 연결하지 못했어요. 인터넷 연결을 확인해 주세요.');
+    } finally {
+      setBusy(-1);
     }
     if (res && res.ok) return res.data;
     if (res && res.error === 'ingest_token_only') showGate('아이폰 단축어용 키를 넣으셨어요. 앱 접속 키를 붙여 넣어 주세요.');
@@ -250,7 +277,7 @@
     if (button.disabled) return;
     const label = button.textContent;
     button.disabled = true;
-    button.textContent = '저장 중…';
+    button.innerHTML = spinText('저장 중…');
     try {
       await work();
       if (doneMessage) toast(doneMessage);
@@ -310,7 +337,7 @@
     syncMarkerFields();
     showOnly('setup');
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.tab === 'cards'));
-    $('setupList').innerHTML = '<p class="muted">카드 목록을 불러오는 중…</p>';
+    $('setupList').innerHTML = loading('카드 목록을 불러오는 중…');
     try {
       if (!catalog) catalog = await call('catalog');
       categories = catalog.categories;
@@ -381,7 +408,7 @@
     if (mode === 'member') {
       const button = $('setupSave');
       button.disabled = true;
-      button.textContent = '저장 중…';
+      button.innerHTML = spinText('저장 중…');
       try {
         profile = await call('saveMyCards', chosen);
         enterRecord('member');
@@ -404,7 +431,7 @@
     if (button.disabled) return;
     const candidate = { url: $('storeUrl').value.trim(), token: normalizeToken($('storeToken').value) };
     $('connectError').textContent = '';
-    $('connectStatus').textContent = '연결 중…';
+    $('connectStatus').innerHTML = spinText('연결 중…');
     button.disabled = true;
     store = candidate;
     try {
@@ -459,8 +486,8 @@
     selectTab('advise');
     $('ownerEntryAdvise').hidden = true;
     month = thisMonth();
-    $('statusBody').innerHTML = '<p class="muted">불러오는 중…</p>';
-    $('txList').innerHTML = '<p class="muted">불러오는 중…</p>';
+    $('statusBody').innerHTML = loading('불러오는 중…');
+    $('txList').innerHTML = loading('불러오는 중…');
     $('loadNotice').innerHTML = '';
     try {
       await renderStatus();
@@ -570,7 +597,7 @@
     const button = $('adviseSubmit');
     if (button.disabled) return;
     button.disabled = true;
-    $('adviseResult').innerHTML = '<p class="muted">계산 중…</p>';
+    $('adviseResult').innerHTML = loading('계산 중…');
     try {
       const result = mode === 'public'
         ? await call('publicAdvise', { query, category: category || '', cards: profile.cards, instantPay: profile.instantPay })
@@ -693,19 +720,21 @@
       $('manualDate').value = today.getFullYear() + '-' + String(today.getMonth() + 1).padStart(2, '0') + '-' + String(today.getDate()).padStart(2, '0');
     }
     const cardName = (id) => (data.cards.find((c) => c.id === id) || { name: id }).name;
+    const head = '<div class="tx-head"><h2>결제 내역 · ' + data.transactions.length + '건</h2>' +
+      '<p class="muted">혜택은 업종과 간편결제 여부로 계산해요. 틀린 게 있으면 아래에서 고쳐 주세요.</p></div>';
     if (!data.transactions.length) {
-      $('txList').innerHTML = '<p class="muted">이 달의 거래가 없어요.</p>';
+      $('txList').innerHTML = '<h2>결제 내역</h2><p class="muted">이 달의 거래가 없어요. 아래에서 직접 입력하거나 결제 문자를 붙여넣어 주세요.</p>';
       return;
     }
     const options = (selected) => categories.map((c) =>
       '<option value="' + esc(c.key) + '"' + (c.key === selected ? ' selected' : '') + '>' + esc(c.label) + '</option>').join('');
-    $('txList').innerHTML = data.transactions.map((t, i) =>
+    $('txList').innerHTML = head + data.transactions.map((t, i) =>
       '<div class="tx' + (t.cancelled ? ' cancelled' : '') + '">' +
       '<div class="row"><strong>' + esc(t.merchant || '(가맹점 없음)') + '</strong><span>' + won(t.amount) + '원</span></div>' +
       '<div class="row muted"><span>' + esc(t.occurredAt.slice(5)) + ' · ' + esc(cardName(t.cardId)) + '</span>' +
-      '<span>' + (t.benefit ? '+' + won(t.benefit) + t.unit : '혜택 없음') + '</span></div>' +
+      '<span>' + (t.cancelled ? '취소됨' : t.benefit ? '혜택 +' + won(t.benefit) + t.unit : '혜택 없음') + '</span></div>' +
       (t.cancelled ? '' : '<div class="tx-controls"><select data-i="' + i + '" aria-label="업종">' + options(t.category) + '</select>' +
-      '<button class="small' + (t.isPay ? ' on' : '') + '" data-pay="' + i + '">간편결제</button></div>') +
+      '<label class="tx-pay"><input type="checkbox" data-pay="' + i + '"' + (t.isPay ? ' checked' : '') + '> 간편결제</label></div>') +
       '</div>').join('');
 
     $('txList').querySelectorAll('select[data-i]').forEach((el) => el.addEventListener('change', async () => {
@@ -720,11 +749,19 @@
         el.disabled = false;
       }
     }));
-    $('txList').querySelectorAll('[data-pay]').forEach((el) => el.addEventListener('click', () => act(el, async () => {
+    $('txList').querySelectorAll('input[data-pay]').forEach((el) => el.addEventListener('change', async () => {
       const t = data.transactions[Number(el.dataset.pay)];
-      await call('overrideTx', { id: t.id, pay: t.isPay ? 'N' : 'Y' });
-      await renderTx();
-    }, '바꿨어요')));
+      el.disabled = true;
+      try {
+        await call('overrideTx', { id: t.id, pay: el.checked ? 'Y' : 'N' });
+        toast(el.checked ? '간편결제로 표시했어요.' : '간편결제 표시를 뺐어요.');
+        await renderTx();
+      } catch (err) {
+        toast(err.message);
+        el.checked = !el.checked;
+        el.disabled = false;
+      }
+    }));
   }
 
   $('manualForm').addEventListener('submit', async (e) => {
@@ -735,7 +772,7 @@
       $('manualResult').textContent = '금액과 결제일을 넣어 주세요.';
       return;
     }
-    $('manualResult').textContent = '저장 중…';
+    $('manualResult').innerHTML = spinText('저장 중…');
     try {
       await call('addManualTx', {
         cardId: $('manualCard').value, merchant: $('manualMerchant').value.trim(), amount,
@@ -755,7 +792,7 @@
     e.preventDefault();
     const text = $('pasteText').value;
     if (!text.trim()) return;
-    $('pasteResult').textContent = '저장 중…';
+    $('pasteResult').innerHTML = spinText('저장 중…');
     try {
       const res = await call('ingest', { text, source: 'paste' });
       $('pasteResult').textContent = res.message;
